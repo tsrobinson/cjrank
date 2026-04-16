@@ -1,0 +1,143 @@
+---
+title: "Getting started with cjrank"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with cjrank}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+## Overview
+
+The `cjrank` package provides tools for analysing ranked-choice conjoint experiments, where respondents rank multiple profiles rather than selecting a single preferred option. This vignette walks through the core workflow:
+
+1. **Expand** rank orderings into pairwise comparisons
+2. **Estimate** average marginal component effects (AMCEs)
+3. **Assess** efficiency across rounds
+4. **Diagnose** transitivity and IIA violations
+
+```{r setup}
+library(cjrank)
+```
+
+## Simulated data
+
+We'll create a small simulated dataset to demonstrate the workflow. Imagine a conjoint experiment where 50 respondents each complete 4 rounds of ranking 3 candidate profiles on two attributes: party and age.
+
+```{r simulate}
+set.seed(89)
+n_resp <- 50
+n_rounds <- 4
+k <- 3  # profiles per task
+
+# Create long-format data (one row per profile)
+d <- expand.grid(
+  id = 1:n_resp,
+  task = 1:n_rounds,
+  profile = 1:k
+)
+
+# Randomise attributes
+d$party <- sample(c("Democrat", "Republican", "Independent"), nrow(d), replace = TRUE)
+d$age <- sample(c("35", "55", "75"), nrow(d), replace = TRUE)
+
+# Simulate ranks (random for this demo)
+d <- do.call("rbind", lapply(
+  split(d, interaction(d$id, d$task)),
+  function(x) { x$rank <- sample(1:k); x }
+))
+rownames(d) <- NULL
+```
+
+## Step 1: Expand ranks into pairwise comparisons
+
+The `expand_ranks()` function converts each respondent's ranking into all implied pairwise comparisons. For $k = 3$ profiles, each task produces $\binom{3}{2} = 3$ pairs.
+
+```{r expand}
+d_expanded <- expand_ranks(d, id = "id", round = "task",
+                            profile = "profile", rank = "rank")
+
+# Original: 50 * 4 * 3 = 600 rows
+# Expanded: 50 * 4 * 3 pairs * 2 rows = 1200 rows
+cat("Original rows:", nrow(d), "\n")
+cat("Expanded rows:", nrow(d_expanded), "\n")
+
+head(d_expanded[, c("id", "task", "profile", "rank", "party", "age", "choice")])
+```
+
+## Step 2: Estimate AMCEs
+
+The `cj_amce()` function estimates AMCEs using OLS with CR2 clustered standard errors (via `estimatr::lm_robust()`).
+
+```{r amce}
+results <- cj_amce(d_expanded, choice ~ party + age, id = "id")
+results[results$term != "(Intercept)", c("term", "estimate", "std.error", "p.value")]
+```
+
+## Step 3: Plot AMCEs
+
+```{r plot, fig.width = 6, fig.height = 4}
+plot_amce(results)
+```
+
+## Step 4: Assess efficiency across rounds
+
+The `cj_amce_incremental()` function fits models using increasing numbers of rounds, showing how precision improves with more data.
+
+```{r efficiency, fig.width = 7, fig.height = 5}
+incr <- cj_amce_incremental(d_expanded, choice ~ party + age,
+                              id = "id", round = "task",
+                              profile = "profile")
+plot_amce_trajectory(incr, x_var = "rounds")
+```
+
+## Step 5: Bootstrapped attribute importance
+
+The `cj_boot_importance()` function estimates the relative importance of each attribute using bootstrap resampling.
+
+```{r importance}
+imp <- cj_boot_importance(d_expanded, choice ~ party + age, id = "id", B = 200)
+imp
+```
+
+## Step 6: Test consistency (IIA / transitivity)
+
+The `cj_test_consistency()` function tests whether pairwise preferences from a ranking are consistent with preferences expressed in a separate retest task. You supply two logical vectors indicating the direction of preference in the original and retest tasks.
+
+```{r consistency}
+# Simulate a retest: re-present two profiles from the ranking as a forced choice
+# In practice, you'd extract these from your survey data
+set.seed(42)
+original <- sample(c(TRUE, FALSE), n_resp, replace = TRUE)
+retest <- original
+retest[sample(n_resp, 10)] <- !retest[sample(n_resp, 10)]  # ~10 violations
+
+result <- cj_test_consistency(original, retest)
+result
+```
+
+## Utility: Vectorized column lookup
+
+When working with wide-format survey data (e.g., Qualtrics exports), you often need to look up values from columns whose names vary by row. The `lookup_by_row()` function replaces the slow `rowwise() %>% mutate(cur_data()[[...]])` pattern.
+
+```{r lookup}
+# Example: survey data with rank columns named by condition and round
+wide <- data.frame(
+  r_A_1 = c(2, 1, 3),
+  r_A_2 = c(1, 3, 2),
+  r_B_1 = c(3, 2, 1),
+  condition = c("A", "A", "B"),
+  round = c(1, 2, 1)
+)
+
+# Look up the rank value for each respondent's condition and round
+col_names <- paste0("r_", wide$condition, "_", wide$round)
+lookup_by_row(wide, col_names)
+```
