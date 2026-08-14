@@ -123,6 +123,105 @@ result <- cj_test_consistency(original, retest)
 result
 ```
 
+If you record which pair was probed, the test can be broken out by the pair's
+rank *depth* and *adjacency*. Reversals concentrate on adjacently ranked
+(near-indifferent) pairs even when ranking is faithful, so only a depth effect
+that survives the adjacency control indicates genuine deep-rank decay:
+
+```{r consistency-depth}
+probe_depth <- sample(1:3, n_resp, replace = TRUE)
+probe_adjacent <- sample(c(TRUE, FALSE), n_resp, replace = TRUE)
+cj_test_consistency(original, retest,
+                    depth = probe_depth, adjacent = probe_adjacent)
+```
+
+## Step 7: The depth diagnostic — how many ranks should you pool?
+
+Expansion treats a respondent's fourth-versus-fifth comparison as exchangeable
+with their first-versus-second. Whether it is, and to what depth, is an
+empirical question you can answer in your own data. `cj_depth_diagnostic()`
+computes three quantities:
+
+1. the correlation between AMCEs from **top-choice (depth-1) comparisons
+   only** and from the **full expansion** — a sensitivity measure for how much
+   the pooled estimates lean on deep ranks;
+2. the ratio of mean standard errors (full over top-only) — what the deep
+   ranks buy in precision;
+3. the **deep-stage shrinkage ratio** on the exploded-logit (Plackett–Luce)
+   scale — the mean absolute conditional-logit coefficient in ranking stages
+   two and deeper, relative to stage one. Declining attention shrinks deep
+   coefficients across the board; benign preference heterogeneity instead
+   *reorders* which attributes matter at depth.
+
+For a realistic demonstration we simulate rankings from a two-type
+Plackett–Luce model (partisans of opposed camps), first with perfectly
+faithful ranking:
+
+```{r depth-diagnostic}
+d_faithful <- cj_sim_ranked(n = 150, tasks = 3, k = 4, seed = 89)
+dg <- cj_depth_diagnostic(d_faithful, choice ~ party + age,
+                          id = "id", round = "task",
+                          profile = "profile", rank = "rank")
+dg
+```
+
+Add `boot = 500` for cluster-bootstrap confidence intervals on each quantity.
+
+**Do not read the shrinkage ratio against 1.** Because a dominant attribute
+resolves the top of the ranking early, heterogeneity alone pushes the ratio
+below one even when every rank is reported faithfully. The reference point is
+the *faithful-ranking benchmark*: `cj_depth_benchmark()` calibrates a mixed
+Plackett–Luce model to your own respondents' top choices (optionally by a
+type variable capturing major preference heterogeneity, such as partisanship)
+and simulates the diagnostic's sampling distribution under faithful ranking
+at your exact N, J, and K:
+
+```{r depth-benchmark}
+bench <- cj_depth_benchmark(d_faithful, choice ~ party + age,
+                            id = "id", round = "task",
+                            profile = "profile", rank = "rank",
+                            types = "group", n_sims = 50, seed = 89)
+bench
+```
+
+The observed shrinkage sits inside the band: no evidence of decay, as it
+should be for faithfully generated data. Now inject genuine decay — the
+Gumbel noise scale grows with ranking stage (`gamma = 1`), so deep ranks are
+reported less reliably:
+
+```{r depth-decay}
+d_decay <- cj_sim_ranked(n = 150, tasks = 3, k = 4, gamma = 1, seed = 89)
+dg_decay <- cj_depth_diagnostic(d_decay, choice ~ party + age,
+                                id = "id", round = "task",
+                                profile = "profile", rank = "rank")
+bench_decay <- cj_depth_benchmark(d_decay, choice ~ party + age,
+                                  id = "id", round = "task",
+                                  profile = "profile", rank = "rank",
+                                  types = "group", n_sims = 50, seed = 89,
+                                  diagnostic = dg_decay)
+bench_decay
+```
+
+The observed shrinkage now falls below the faithful band: deep ranks are
+decaying. The remedy is to **truncate the expansion to the trusted depths**
+and estimate as usual — you keep most of the precision gain while dropping
+the comparisons the diagnostic distrusts:
+
+```{r depth-truncate}
+d_trunc <- expand_ranks(d_decay, id = "id", round = "task",
+                        profile = "profile", rank = "rank", max_depth = 2)
+amces_trunc <- cj_amce(d_trunc, choice ~ party + age, id = "id")
+head(amces_trunc)
+```
+
+Two cautions. First, the benchmark's discrete type structure understates
+continuous taste heterogeneity, so the sensitivity correlation's band is
+typically too narrow — the shrinkage ratio is the quantity the benchmark
+adjudicates. Second, these diagnostics *detect* decay: with few respondents
+the band is wide, and failing to detect decay is weak evidence of clean
+pooling. `cj_depth_benchmark(..., gamma = )` simulates decay of known size at
+your design's dimensions, which is useful for gauging power before fielding.
+
 ## Utility: Vectorized column lookup
 
 When working with wide-format survey data (e.g., Qualtrics exports), you often need to look up values from columns whose names vary by row. The `lookup_by_row()` function replaces the slow `rowwise() %>% mutate(cur_data()[[...]])` pattern.

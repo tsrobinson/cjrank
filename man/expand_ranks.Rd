@@ -4,7 +4,7 @@
 \alias{expand_ranks}
 \title{Expand ranked profiles into pairwise comparisons}
 \usage{
-expand_ranks(data, id, round, profile, rank)
+expand_ranks(data, id, round, profile, rank, max_depth = NULL)
 }
 \arguments{
 \item{data}{A data.frame in long format (one row per profile), containing
@@ -21,12 +21,23 @@ each task.}
 
 \item{rank}{Character string. Column name containing the respondent's
 ranking of each profile (1 = most preferred).}
+
+\item{max_depth}{Optional integer. If supplied, the expansion is
+\emph{truncated}: only pairs whose depth (see below) is at most
+\code{max_depth} are retained. Use this to discard comparisons below the
+depth the diagnostics certify (see \code{\link[=cj_depth_diagnostic]{cj_depth_diagnostic()}}). The default
+\code{NULL} retains all pairs.}
 }
 \value{
 A data.frame with all pairwise comparisons. Each original task
 with \eqn{k} profiles yields \eqn{k(k-1)/2} pairs (each pair has 2 rows).
-A new \code{choice} column indicates which profile in each pair was preferred
-(1 = preferred, 0 = not preferred).
+A \code{choice} column indicates which profile in each pair was preferred
+(1 = preferred, 0 = not preferred), and a \code{depth} column records the
+rank of the pair's winning profile: depth-1 pairs are those won by the
+top-ranked profile (the information a top-choice task would collect),
+and depths \eqn{2, \ldots, k-1} are what ranking adds. Pairs involving
+a missing rank have \code{NA} \code{choice} and \code{depth}, and are dropped when
+\code{max_depth} is set.
 }
 \description{
 Converts rank orderings from a ranked-choice conjoint experiment
@@ -39,6 +50,12 @@ This is the core function for analysing ranked-choice conjoint
 data using standard AMCE estimation. By decomposing full rankings into
 all implied pairwise comparisons, the resulting data can be analysed with
 any conjoint tool that accepts binary forced-choice data.
+
+The \code{depth} tags support the depth diagnostic of
+\code{\link[=cj_depth_diagnostic]{cj_depth_diagnostic()}}: when that diagnostic (read against
+\code{\link[=cj_depth_benchmark]{cj_depth_benchmark()}}) indicates that deep ranks decay, re-run the
+expansion with \code{max_depth} set to the deepest trusted depth and estimate
+as usual.
 }
 \examples{
 # Minimal example with 2 respondents, 1 task, 3 profiles
@@ -50,5 +67,9 @@ d <- data.frame(
   party = c("Dem", "Rep", "Ind")
 )
 expand_ranks(d, id = "id", round = "task", profile = "profile", rank = "rank")
+
+# Truncated expansion: keep only pairs won by the top two ranks
+expand_ranks(d, id = "id", round = "task", profile = "profile",
+             rank = "rank", max_depth = 1)
 
 }

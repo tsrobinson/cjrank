@@ -1,6 +1,6 @@
 Package: cjrank
 Title: Analysis Tools for Ranked-Choice Conjoint Experiments
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: c(
     person(given = "Thomas",
            family = "Robinson",
@@ -14,23 +14,27 @@ Description: Tools for analysing ranked-choice conjoint (RCC) experiments, where
     estimate average marginal component effects (AMCEs) with clustered standard
     errors, assess statistical efficiency across rounds, compute bootstrapped
     attribute importance scores, and test for transitivity and independence of
-    irrelevant alternatives (IIA) violations.
+    irrelevant alternatives (IIA) violations. Includes the depth diagnostic
+    for deciding how many ranks to pool, with a simulation-calibrated
+    faithful-ranking benchmark and support for truncated expansion.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.3
 Depends:
     R (>= 4.1.0)
 Imports:
     estimatr,
+    parallel,
     stats,
     utils,
     ggplot2
 Suggests:
     testthat (>= 3.0.0),
     knitr,
-    rmarkdown
+    rmarkdown,
+    survival
 VignetteBuilder: knitr
 URL: https://github.com/tsrobinson/cjrank
 BugReports: https://github.com/tsrobinson/cjrank/issues
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.0.0

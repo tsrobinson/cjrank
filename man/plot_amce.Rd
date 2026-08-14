@@ -14,7 +14,7 @@ or multiple results row-bound together.}
 (e.g. \code{"condition"}). Default \code{NULL} uses a single colour.}
 
 \item{color_values}{Optional named vector of colour values for the colour
-scale (passed to \code{\link[ggplot2:scale_manual]{ggplot2::scale_color_manual()}}).}
+scale (passed to \code{\link[ggplot2:scale_color_manual]{ggplot2::scale_color_manual()}}).}
 
 \item{ci}{Numeric. Width of confidence interval in standard errors
 (default 1.96 for a 95 percent CI).}

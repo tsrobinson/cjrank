@@ -6,7 +6,7 @@
 \alias{cjrank-package}
 \title{cjrank: Analysis Tools for Ranked-Choice Conjoint Experiments}
 \description{
-Tools for analysing ranked-choice conjoint (RCC) experiments, where respondents rank multiple profiles rather than selecting a single preferred option. Provides functions to expand rank orderings into pairwise comparisons, estimate average marginal component effects (AMCEs) with clustered standard errors, assess statistical efficiency across rounds, compute bootstrapped attribute importance scores, and test for transitivity and independence of irrelevant alternatives (IIA) violations.
+Tools for analysing ranked-choice conjoint (RCC) experiments, where respondents rank multiple profiles rather than selecting a single preferred option. Provides functions to expand rank orderings into pairwise comparisons, estimate average marginal component effects (AMCEs) with clustered standard errors, assess statistical efficiency across rounds, compute bootstrapped attribute importance scores, and test for transitivity and independence of irrelevant alternatives (IIA) violations. Includes the depth diagnostic for deciding how many ranks to pool, with a simulation-calibrated faithful-ranking benchmark and support for truncated expansion.
 }
 \seealso{
 Useful links:
@@ -18,6 +18,11 @@ Useful links:
 }
 \author{
 \strong{Maintainer}: Thomas Robinson \email{ts.robinson1994@gmail.com} (\href{https://orcid.org/0000-0001-7097-1599}{ORCID}) [copyright holder]
+
+Authors:
+\itemize{
+  \item Thomas Robinson \email{ts.robinson1994@gmail.com} (\href{https://orcid.org/0000-0001-7097-1599}{ORCID}) [copyright holder]
+}
 
 }
 \keyword{internal}

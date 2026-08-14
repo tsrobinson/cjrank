@@ -4,7 +4,13 @@
 \alias{cj_test_consistency}
 \title{Test consistency of pairwise preferences (IIA / transitivity)}
 \usage{
-cj_test_consistency(original_preferred, retest_preferred, condition = NULL)
+cj_test_consistency(
+  original_preferred,
+  retest_preferred,
+  condition = NULL,
+  depth = NULL,
+  adjacent = NULL
+)
 }
 \arguments{
 \item{original_preferred}{Logical or numeric vector. \code{TRUE} (or \code{1}) if
@@ -17,6 +23,17 @@ profile 1 was preferred over profile 2 in the retest task.}
 \item{condition}{Optional vector identifying experimental conditions. If
 supplied, violation rates and pairwise proportion tests are computed per
 condition.}
+
+\item{depth}{Optional numeric vector: the depth of each probed pair in the
+original ranking, i.e. the better (smaller) of the two profiles' original
+ranks. Enables the by-depth breakout and trend tests.}
+
+\item{adjacent}{Optional logical vector: \code{TRUE} if the two probed profiles
+occupied consecutive positions in the original ranking. Under a
+random-utility model, adjacently ranked profiles have the closest latent
+utilities, so reversals concentrate there even when ranking is faithful;
+controlling for adjacency separates that benign near-indifference pattern
+from genuine depth decay.}
 }
 \value{
 A list with:
@@ -29,6 +46,16 @@ between conditions (if more than one condition is present). Contains
 \code{NULL} if only one condition.}
 \item{overall}{Named vector with \code{n}, \code{n_violations}, and
 \code{prop_violations} across all observations.}
+\item{by_depth}{Violation rates by probed-pair depth (and condition,
+if supplied), with 95\\% confidence intervals. \code{NULL} unless \code{depth}
+is supplied.}
+\item{by_adjacency}{Violation rates for adjacent versus non-adjacent
+probed pairs. \code{NULL} unless \code{adjacent} is supplied.}
+\item{trend_tests}{Logistic regressions of the violation indicator on
+depth, without and (if \code{adjacent} is supplied) with an adjacency
+control, per condition and pooled. A depth effect that survives the
+adjacency control indicates genuine deep-rank decay. \code{NULL} unless
+\code{depth} is supplied.}
 }
 }
 \description{
@@ -37,22 +64,31 @@ ranking are consistent with preferences expressed in a separate retest
 task. This general framework covers both IIA tests (re-presenting a subset
 from the same ranked task) and transitivity tests (re-presenting profiles
 from different tasks or comparing implied transitive orderings).
+Optionally breaks violation rates out by the probed pair's rank
+\emph{depth} and \emph{adjacency}, and tests whether depth predicts
+violations beyond adjacency.
 }
 \details{
 \strong{Usage for IIA tests:} In a ranked-choice conjoint experiment, two
-profiles from a ranked task are re-presented as a forced-choice pair. If
-the respondent's forced-choice answer disagrees with the ranking-implied
-preference, this constitutes an IIA violation.
+profiles from a ranked task are re-presented alongside a new profile and
+re-ranked. If the relative order of the two originals is not preserved,
+this constitutes an IIA violation.
 
-\strong{Usage for transitivity tests:} Two profiles that share a common
-comparison profile (either from the same task or across tasks) are
-re-presented. If the forced-choice answer disagrees with the
-ranking-implied transitive ordering, this constitutes a transitivity
-violation.
+\strong{Usage for transitivity tests:} Two profiles from a ranked task are
+re-presented as a forced-choice pair. If the forced-choice answer disagrees
+with the ranking-implied preference, this constitutes a violation of
+faithful ranking.
 
 In both cases, the researcher must prepare \code{original_preferred} and
 \code{retest_preferred} from their experimental data. These are simply logical
 vectors indicating the direction of preference for each tested pair.
+
+Interpreting the breakouts: a violation rate that rises with depth is not
+by itself evidence of decay, because deeper probed pairs are
+disproportionately \emph{adjacent} (near-indifferent). The trend tests
+therefore report the depth coefficient both without and with the adjacency
+control; only a depth effect that survives the control locates genuine
+deep-rank decay.
 }
 \examples{
 # 10 respondents, some with violations
@@ -63,5 +99,10 @@ retest[c(3, 7)] <- !retest[c(3, 7)]  # introduce 2 violations
 cond <- rep(c("k=2", "k=4"), each = 5)
 
 cj_test_consistency(orig, retest, condition = cond)
+
+# With depth and adjacency breakouts
+dep <- sample(1:3, 10, replace = TRUE)
+adj <- sample(c(TRUE, FALSE), 10, replace = TRUE)
+cj_test_consistency(orig, retest, depth = dep, adjacent = adj)
 
 }

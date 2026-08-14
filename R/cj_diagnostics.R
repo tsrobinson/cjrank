@@ -5,6 +5,9 @@
 #'   task. This general framework covers both IIA tests (re-presenting a subset
 #'   from the same ranked task) and transitivity tests (re-presenting profiles
 #'   from different tasks or comparing implied transitive orderings).
+#'   Optionally breaks violation rates out by the probed pair's rank
+#'   \emph{depth} and \emph{adjacency}, and tests whether depth predicts
+#'   violations beyond adjacency.
 #'
 #' @param original_preferred Logical or numeric vector. `TRUE` (or `1`) if
 #'   profile 1 was preferred over profile 2 in the original task (i.e., had a
@@ -14,6 +17,15 @@
 #' @param condition Optional vector identifying experimental conditions. If
 #'   supplied, violation rates and pairwise proportion tests are computed per
 #'   condition.
+#' @param depth Optional numeric vector: the depth of each probed pair in the
+#'   original ranking, i.e. the better (smaller) of the two profiles' original
+#'   ranks. Enables the by-depth breakout and trend tests.
+#' @param adjacent Optional logical vector: `TRUE` if the two probed profiles
+#'   occupied consecutive positions in the original ranking. Under a
+#'   random-utility model, adjacently ranked profiles have the closest latent
+#'   utilities, so reversals concentrate there even when ranking is faithful;
+#'   controlling for adjacency separates that benign near-indifference pattern
+#'   from genuine depth decay.
 #'
 #' @return A list with:
 #'   \describe{
@@ -25,23 +37,39 @@
 #'       `NULL` if only one condition.}
 #'     \item{overall}{Named vector with `n`, `n_violations`, and
 #'       `prop_violations` across all observations.}
+#'     \item{by_depth}{Violation rates by probed-pair depth (and condition,
+#'       if supplied), with 95\% confidence intervals. `NULL` unless `depth`
+#'       is supplied.}
+#'     \item{by_adjacency}{Violation rates for adjacent versus non-adjacent
+#'       probed pairs. `NULL` unless `adjacent` is supplied.}
+#'     \item{trend_tests}{Logistic regressions of the violation indicator on
+#'       depth, without and (if `adjacent` is supplied) with an adjacency
+#'       control, per condition and pooled. A depth effect that survives the
+#'       adjacency control indicates genuine deep-rank decay. `NULL` unless
+#'       `depth` is supplied.}
 #'   }
 #'
 #' @details
 #' **Usage for IIA tests:** In a ranked-choice conjoint experiment, two
-#' profiles from a ranked task are re-presented as a forced-choice pair. If
-#' the respondent's forced-choice answer disagrees with the ranking-implied
-#' preference, this constitutes an IIA violation.
+#' profiles from a ranked task are re-presented alongside a new profile and
+#' re-ranked. If the relative order of the two originals is not preserved,
+#' this constitutes an IIA violation.
 #'
-#' **Usage for transitivity tests:** Two profiles that share a common
-#' comparison profile (either from the same task or across tasks) are
-#' re-presented. If the forced-choice answer disagrees with the
-#' ranking-implied transitive ordering, this constitutes a transitivity
-#' violation.
+#' **Usage for transitivity tests:** Two profiles from a ranked task are
+#' re-presented as a forced-choice pair. If the forced-choice answer disagrees
+#' with the ranking-implied preference, this constitutes a violation of
+#' faithful ranking.
 #'
 #' In both cases, the researcher must prepare `original_preferred` and
 #' `retest_preferred` from their experimental data. These are simply logical
 #' vectors indicating the direction of preference for each tested pair.
+#'
+#' Interpreting the breakouts: a violation rate that rises with depth is not
+#' by itself evidence of decay, because deeper probed pairs are
+#' disproportionately \emph{adjacent} (near-indifferent). The trend tests
+#' therefore report the depth coefficient both without and with the adjacency
+#' control; only a depth effect that survives the control locates genuine
+#' deep-rank decay.
 #'
 #' @examples
 #' # 10 respondents, some with violations
@@ -53,12 +81,24 @@
 #'
 #' cj_test_consistency(orig, retest, condition = cond)
 #'
+#' # With depth and adjacency breakouts
+#' dep <- sample(1:3, 10, replace = TRUE)
+#' adj <- sample(c(TRUE, FALSE), 10, replace = TRUE)
+#' cj_test_consistency(orig, retest, depth = dep, adjacent = adj)
+#'
 #' @export
 cj_test_consistency <- function(original_preferred, retest_preferred,
-                                 condition = NULL) {
+                                 condition = NULL, depth = NULL,
+                                 adjacent = NULL) {
 
   if (length(original_preferred) != length(retest_preferred)) {
     stop("`original_preferred` and `retest_preferred` must have the same length")
+  }
+  for (arg in c("condition", "depth", "adjacent")) {
+    v <- get(arg)
+    if (!is.null(v) && length(v) != length(original_preferred)) {
+      stop("`", arg, "` must have the same length as `original_preferred`")
+    }
   }
 
   original_preferred <- as.logical(original_preferred)
@@ -69,6 +109,8 @@ cj_test_consistency <- function(original_preferred, retest_preferred,
   original_preferred <- original_preferred[valid]
   retest_preferred <- retest_preferred[valid]
   if (!is.null(condition)) condition <- condition[valid]
+  if (!is.null(depth)) depth <- as.numeric(depth)[valid]
+  if (!is.null(adjacent)) adjacent <- as.logical(adjacent)[valid]
 
   violation <- original_preferred != retest_preferred
 
@@ -125,11 +167,91 @@ cj_test_consistency <- function(original_preferred, retest_preferred,
     }
   }
 
+  # Rate table with binomial CIs for an arbitrary grouping
+  rate_table <- function(group, group_name) {
+    ok <- !is.na(group)
+    gg <- group[ok]; vv <- violation[ok]
+    cc <- if (is.null(condition)) rep("all", sum(ok)) else condition[ok]
+    cells <- unique(data.frame(condition = cc, g = gg,
+                               stringsAsFactors = FALSE))
+    cells <- cells[order(cells$condition, cells$g), , drop = FALSE]
+    out <- do.call("rbind", lapply(seq_len(nrow(cells)), function(i) {
+      idx <- cc == cells$condition[i] & gg == cells$g[i]
+      n <- sum(idx); x <- sum(vv[idx])
+      ci <- if (n > 0) {
+        suppressWarnings(stats::prop.test(x, n)$conf.int)
+      } else c(NA, NA)
+      data.frame(condition = cells$condition[i], g = cells$g[i], n = n,
+                 n_violations = x, prop_violations = x / n,
+                 conf.low = ci[1], conf.high = ci[2], row.names = NULL)
+    }))
+    names(out)[names(out) == "g"] <- group_name
+    out
+  }
+
+  by_depth <- if (!is.null(depth)) rate_table(depth, "depth") else NULL
+  by_adjacency <- if (!is.null(adjacent)) {
+    rate_table(ifelse(adjacent, "adjacent", "non-adjacent"), "pair_type")
+  } else NULL
+
+  # Logistic trend tests: depth without / with adjacency control
+  trend_tests <- NULL
+  if (!is.null(depth)) {
+    run_trends <- function(idx, cond_label) {
+      dd <- depth[idx]; vv <- violation[idx]
+      if (length(unique(dd[!is.na(dd)])) < 2) return(NULL)
+      rows <- list()
+      m1 <- tryCatch(stats::glm(vv ~ dd, family = stats::binomial()),
+                     error = function(e) NULL)
+      if (!is.null(m1)) {
+        s <- summary(m1)$coefficients
+        rows[[1]] <- data.frame(condition = cond_label, model = "depth only",
+                                term = "depth", estimate = s["dd", 1],
+                                std.error = s["dd", 2], p.value = s["dd", 4],
+                                row.names = NULL)
+      }
+      if (!is.null(adjacent)) {
+        aa <- adjacent[idx]
+        if (length(unique(aa[!is.na(aa)])) == 2) {
+          m2 <- tryCatch(stats::glm(vv ~ aa + dd, family = stats::binomial()),
+                         error = function(e) NULL)
+          if (!is.null(m2)) {
+            s <- summary(m2)$coefficients
+            rows[[2]] <- data.frame(
+              condition = rep(cond_label, 2),
+              model = rep("adjacency + depth", 2),
+              term = c("adjacent", "depth"),
+              estimate = c(s["aaTRUE", 1], s["dd", 1]),
+              std.error = c(s["aaTRUE", 2], s["dd", 2]),
+              p.value = c(s["aaTRUE", 4], s["dd", 4]),
+              row.names = NULL)
+          }
+        }
+      }
+      do.call("rbind", rows)
+    }
+    pieces <- list()
+    if (!is.null(condition) && length(unique(condition)) > 1) {
+      for (cond in unique(condition)) {
+        pieces[[length(pieces) + 1]] <-
+          run_trends(condition == cond, as.character(cond))
+      }
+      pieces[[length(pieces) + 1]] <-
+        run_trends(rep(TRUE, length(violation)), "pooled")
+    } else {
+      pieces[[1]] <- run_trends(rep(TRUE, length(violation)), "all")
+    }
+    trend_tests <- do.call("rbind", pieces)
+  }
+
   structure(
     list(
       violations = violations_df,
       pairwise_tests = pairwise,
-      overall = overall
+      overall = overall,
+      by_depth = by_depth,
+      by_adjacency = by_adjacency,
+      trend_tests = trend_tests
     ),
     class = "cjrank_consistency"
   )
@@ -149,6 +271,24 @@ print.cjrank_consistency <- function(x, ...) {
     print(x$violations, row.names = FALSE)
     cat("\nPairwise proportion tests:\n")
     print(x$pairwise_tests, row.names = FALSE)
+  }
+
+  if (!is.null(x$by_adjacency)) {
+    cat("\nAdjacent vs non-adjacent probed pairs:\n")
+    print(x$by_adjacency, row.names = FALSE, digits = 3)
+  }
+  if (!is.null(x$by_depth)) {
+    cat("\nBy depth of probed pair:\n")
+    print(x$by_depth, row.names = FALSE, digits = 3)
+  }
+  if (!is.null(x$trend_tests)) {
+    cat("\nLogistic trend tests (violation ~ depth [+ adjacency]):\n")
+    print(x$trend_tests, row.names = FALSE, digits = 3)
+    if (any(x$trend_tests$model == "adjacency + depth")) {
+      cat("\nA depth effect that survives the adjacency control indicates\n")
+      cat("genuine deep-rank decay (near-indifference alone concentrates\n")
+      cat("reversals on adjacent pairs at any depth).\n")
+    }
   }
 
   invisible(x)
